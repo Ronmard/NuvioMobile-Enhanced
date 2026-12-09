@@ -22,6 +22,10 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:InputFile
     abstract val localPropertiesFile: RegularFileProperty
 
+    @get:Optional
+    @get:InputFile
+    abstract val packageResolvedFile: RegularFileProperty
+
     @get:Input
     abstract val appVersionName: Property<String>
 
@@ -190,6 +194,18 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |}
                 """.trimMargin()
             )
+            val aetherEngineVersion = resolveAetherEngineVersion(packageResolvedFile.asFile.orNull)
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+            resolve("AetherEngineConfig.kt").writeText(
+                """
+                |package com.nuvio.app.core.build
+                |
+                |object AetherEngineConfig {
+                |    const val VERSION = "$aetherEngineVersion"
+                |}
+                """.trimMargin()
+            )
         }
 
         outDir.resolve("com/nuvio/app/features/settings").apply {
@@ -207,6 +223,22 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 """.trimMargin()
             )
         }
+    }
+
+    private fun resolveAetherEngineVersion(file: File?): String {
+        if (file == null || !file.isFile) return ""
+        val parsed = groovy.json.JsonSlurper().parse(file) as? Map<*, *> ?: return ""
+        val pins = parsed["pins"] as? List<*> ?: return ""
+        val pin = pins.asSequence()
+            .mapNotNull { it as? Map<*, *> }
+            .firstOrNull { entry ->
+                (entry["identity"] as? String)?.equals("aetherengine", ignoreCase = true) == true
+            } ?: return ""
+        val state = pin["state"] as? Map<*, *> ?: return ""
+        val version = (state["version"] as? String)?.trim().orEmpty()
+        if (version.isNotEmpty()) return version
+        val revision = (state["revision"] as? String)?.trim().orEmpty()
+        return revision.take(7)
     }
 }
 
@@ -319,6 +351,10 @@ fun runtimeConfigBoolean(key: String, default: Boolean): Boolean =
 val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generateRuntimeConfigs") {
     outputDir.set(generatedRuntimeConfigDir)
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
+    // Gradle validates @Optional @InputFile paths if set to a missing file, so only wire Package.resolved when present.
+    rootProject.file("iosApp/iosApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
+        .takeIf { it.isFile }
+        ?.let { packageResolvedFile.set(it) }
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
     supabaseUrl.set(runtimeConfigValue("NUVIO_SUPABASE_URL"))
