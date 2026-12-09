@@ -30,13 +30,15 @@ public final class NuvioAetherPlayer {
 
     public var preferredAudioLanguages: [String] = []
 
-    /// Caps each remote HTTP(S) source at one request in flight (`maxConcurrentSourceRequests`), which
-    /// also holds the engine's subtitle side reader rather than letting it read the file a second time.
-    /// Debrid CDNs (TorBox) refuse every new request for minutes once a link has been asked too often,
-    /// stalling playback halfway through an episode. Process-wide like the engine's own per-origin
-    /// budget, which keeps a limit once set, so turning this off only reaches origins not yet opened.
-    /// Unisolated so the (nonisolated) bridges can set it; both writes and reads happen on the main
-    /// thread, the write before the load that reads it.
+    /// Caps each remote HTTP(S) source at one request in flight (`maxConcurrentSourceRequests`) and
+    /// holds a single persistent HTTP/1.1 connection (`heldSourceConnection`) instead of reopening a
+    /// new range request every 8-16 MB. This also holds the engine's subtitle side reader and skips
+    /// parallel probes (`confirmAtmos`, deferred font reader, scrub stills) rather than letting them
+    /// read the file a second time. Debrid CDNs (TorBox) refuse every new request for minutes once a
+    /// link has been asked too often, stalling playback halfway through an episode. Process-wide like
+    /// the engine's own per-origin budget, which keeps a limit once set, so turning this off only
+    /// reaches origins not yet opened. Unisolated so the (nonisolated) bridges can set it; both
+    /// writes and reads happen on the main thread, the write before the load that reads it.
     nonisolated(unsafe) public static var limitsSourceRequests = true
 
     /// Host diagnostics for transport and background handling (the app's `[NowPlaying]` lines).
@@ -243,6 +245,18 @@ public final class NuvioAetherPlayer {
                 self.onSubtitleASSSourceChanged?(source)
             }
             .store(in: &cancellables)
+
+        // In AetherEngine 7.75+, Matroska font attachments can arrive asynchronously after load()
+        // when the deferred side reader is active (e.g. with limitsSourceRequests off). Re-notify
+        // the host when non-empty fonts land so libass picks them up.
+        engine.$fontAttachments
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] attachments in
+                guard let self, !attachments.isEmpty, let source = self.subtitleASSSource else { return }
+                self.onSubtitleASSSourceChanged?(source)
+            }
+            .store(in: &cancellables)
     }
 
     /// `NuvioAetherDebug.pgsLogging` only: the route and track selection behind the cue lines below.
@@ -416,6 +430,7 @@ public final class NuvioAetherPlayer {
         options.preserveASSMarkup = true
         if Self.limitsSourceRequests, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
             options.maxConcurrentSourceRequests = 1
+            options.heldSourceConnection = true
         }
 
         let startPosition = startPositionSeconds ?? pendingSeekSeconds

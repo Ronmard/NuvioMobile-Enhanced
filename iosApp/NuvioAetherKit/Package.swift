@@ -13,13 +13,13 @@ import PackageDescription
 let package = Package(
     name: "NuvioAetherKit",
     platforms: [
-        .iOS(.v16),
+        .iOS(.v18),
     ],
     products: [
         .library(name: "NuvioAetherKit", type: .dynamic, targets: ["NuvioAetherKit"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/superuser404notfound/AetherEngine", "6.5.0"..<"7.0.0"),
+        .package(url: "https://github.com/superuser404notfound/AetherEngine", "7.79.1"..<"8.0.0"),
     ],
     targets: [
         .target(
