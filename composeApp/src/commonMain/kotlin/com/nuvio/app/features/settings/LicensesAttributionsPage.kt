@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.build.AetherEngineConfig
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.features.cloud.PremiumizeCloudLibraryPosterUrl
@@ -48,6 +49,7 @@ private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
 private const val NuvioRepositoryUrl = "https://github.com/NuvioMedia/NuvioMobile"
+internal const val AetherEngineUrl = "https://github.com/superuser404notfound/AetherEngine"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val BackdropLicenseUrl = "https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/LICENSE"
@@ -60,8 +62,9 @@ private data class AttributionItem(
     val link: String,
 )
 
-private data class LicenseItem(
+internal data class LicenseItem(
     val titleRes: StringResource,
+    val titleArg: String? = null,
     val bodyRes: StringResource,
     val licenseRes: StringResource,
     val link: String,
@@ -126,15 +129,10 @@ private fun LicensesAttributionsBody(
             }
         }
 
-        PlainSettingsStack(
-            title = stringResource(Res.string.settings_licenses_attributions_section_playback),
+        PlaybackLicenseSection(
+            items = platformLicenseItems(),
             isTablet = isTablet,
-        ) {
-            LicenseRow(
-                item = platformLicenseItem(),
-                isTablet = isTablet,
-            )
-        }
+        )
 
         PlainSettingsStack(
             title = stringResource(Res.string.settings_licenses_attributions_section_ui),
@@ -149,6 +147,27 @@ private fun LicensesAttributionsBody(
                 ),
                 isTablet = isTablet,
             )
+        }
+    }
+}
+
+@Composable
+internal fun PlaybackLicenseSection(
+    items: List<LicenseItem> = platformLicenseItems(),
+    isTablet: Boolean = false,
+) {
+    PlainSettingsStack(
+        title = stringResource(Res.string.settings_licenses_attributions_section_playback),
+        isTablet = isTablet,
+    ) {
+        items.forEachIndexed { index, item ->
+            LicenseRow(
+                item = item,
+                isTablet = isTablet,
+            )
+            if (index != items.lastIndex) {
+                PlainStackDivider()
+            }
         }
     }
 }
@@ -227,8 +246,9 @@ private fun LicenseRow(
         append("\n")
         append(itemLicense)
     }
+    val title = item.titleArg?.let { stringResource(item.titleRes, it) } ?: stringResource(item.titleRes)
     LinkedPlainRow(
-        title = stringResource(item.titleRes),
+        title = title,
         body = body,
         link = item.link,
         isTablet = isTablet,
@@ -395,19 +415,56 @@ private fun appLicenseItem(): LicenseItem =
         link = NuvioRepositoryUrl,
     )
 
-private fun platformLicenseItem(): LicenseItem =
-    if (isIos) {
-        LicenseItem(
-            titleRes = Res.string.settings_licenses_attributions_mpvkit_title,
-            bodyRes = Res.string.settings_licenses_attributions_mpvkit_body,
-            licenseRes = Res.string.settings_licenses_attributions_mpvkit_license,
-            link = MpvKitUrl,
+internal fun normalizeAetherEngineVersion(version: String): String? =
+    version.trim().takeIf { it.isNotEmpty() }
+
+internal fun formatAetherEngineTitle(version: String): String =
+    normalizeAetherEngineVersion(version)?.let { "AetherEngine $it" } ?: "AetherEngine"
+
+@Composable
+internal fun aetherEngineLicenseTitle(
+    version: String = AetherEngineConfig.VERSION,
+): String {
+    val resolvedVersion = normalizeAetherEngineVersion(version)
+    return if (resolvedVersion != null) {
+        stringResource(Res.string.settings_licenses_attributions_aetherengine_title_versioned, resolvedVersion)
+    } else {
+        stringResource(Res.string.settings_licenses_attributions_aetherengine_title)
+    }
+}
+
+internal fun platformLicenseItems(
+    ios: Boolean = isIos,
+    aetherEngineVersion: String = AetherEngineConfig.VERSION,
+): List<LicenseItem> =
+    if (ios) {
+        val resolvedVersion = normalizeAetherEngineVersion(aetherEngineVersion)
+        listOf(
+            LicenseItem(
+                titleRes = if (resolvedVersion != null) {
+                    Res.string.settings_licenses_attributions_aetherengine_title_versioned
+                } else {
+                    Res.string.settings_licenses_attributions_aetherengine_title
+                },
+                titleArg = resolvedVersion,
+                bodyRes = Res.string.settings_licenses_attributions_aetherengine_body,
+                licenseRes = Res.string.settings_licenses_attributions_aetherengine_license,
+                link = AetherEngineUrl,
+            ),
+            LicenseItem(
+                titleRes = Res.string.settings_licenses_attributions_mpvkit_title,
+                bodyRes = Res.string.settings_licenses_attributions_mpvkit_body,
+                licenseRes = Res.string.settings_licenses_attributions_mpvkit_license,
+                link = MpvKitUrl,
+            ),
         )
     } else {
-        LicenseItem(
-            titleRes = Res.string.settings_licenses_attributions_exoplayer_title,
-            bodyRes = Res.string.settings_licenses_attributions_exoplayer_body,
-            licenseRes = Res.string.settings_licenses_attributions_exoplayer_license,
-            link = ApacheLicenseUrl,
+        listOf(
+            LicenseItem(
+                titleRes = Res.string.settings_licenses_attributions_exoplayer_title,
+                bodyRes = Res.string.settings_licenses_attributions_exoplayer_body,
+                licenseRes = Res.string.settings_licenses_attributions_exoplayer_license,
+                link = ApacheLicenseUrl,
+            ),
         )
     }
